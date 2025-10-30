@@ -1,4 +1,3 @@
-
 import { GoogleGenAI, Modality } from "@google/genai";
 
 if (!process.env.API_KEY) {
@@ -10,30 +9,54 @@ const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
 export async function performVirtualTryOn(
   personImageBase64: string,
   personMimeType: string,
-  clothingImageBase64: string,
-  clothingMimeType: string
+  topImageBase64: string | null,
+  topMimeType: string | null,
+  bottomImageBase64: string | null,
+  bottomMimeType: string | null
 ): Promise<string> {
   try {
+    const parts: any[] = [
+      {
+        inlineData: {
+          data: personImageBase64,
+          mimeType: personMimeType,
+        },
+      },
+    ];
+
+    let promptText = '';
+
+    if (topImageBase64 && topMimeType && bottomImageBase64 && bottomMimeType) {
+      // Case 1: Both top and bottom are provided
+      parts.push({
+        inlineData: { data: topImageBase64, mimeType: topMimeType },
+      });
+      parts.push({
+        inlineData: { data: bottomImageBase64, mimeType: bottomMimeType },
+      });
+      promptText = `[엄격한 지시] 첫 번째 이미지 속 인물에게 두 번째 이미지의 상의와 세 번째 이미지의 하의를 입혀주세요. 인물의 원래 상의와 하의는 완전히 제거하고 새 옷으로 교체하세요. 새 옷의 디자인(색상, 패턴 등)은 절대로 바꾸지 마세요. 인물의 얼굴, 포즈, 배경은 그대로 유지하세요.`;
+    } else if (topImageBase64 && topMimeType) {
+      // Case 2: Only top is provided
+      parts.push({
+        inlineData: { data: topImageBase64, mimeType: topMimeType },
+      });
+      promptText = `[엄격한 지시] 첫 번째 이미지 속 인물에게 두 번째 이미지의 상의를 입혀주세요. 인물의 원래 상의는 완전히 제거하고 새 상의로 교체하세요. 새 상의의 디자인(색상, 패턴 등)은 절대로 바꾸지 마세요. 인물의 하의, 얼굴, 배경은 그대로 유지하세요.`;
+    } else if (bottomImageBase64 && bottomMimeType) {
+      // Case 3: Only bottom is provided
+      parts.push({
+        inlineData: { data: bottomImageBase64, mimeType: bottomMimeType },
+      });
+      promptText = `[엄격한 지시] 첫 번째 이미지 속 인물에게 두 번째 이미지의 하의를 입혀주세요. 인물의 원래 하의는 완전히 제거하고 새 하의로 교체하세요. 새 하의의 디자인(색상, 패턴 등)은 절대로 바꾸지 마세요. 인물의 상의, 얼굴, 배경은 그대로 유지하세요.`;
+    } else {
+      throw new Error("가상 피팅을 위해 상의 또는 하의 이미지를 제공해야 합니다.");
+    }
+    
+    parts.push({ text: promptText });
+
     const response = await ai.models.generateContent({
       model: 'gemini-2.5-flash-image',
       contents: {
-        parts: [
-          {
-            inlineData: {
-              data: personImageBase64,
-              mimeType: personMimeType,
-            },
-          },
-          {
-            inlineData: {
-                data: clothingImageBase64,
-                mimeType: clothingMimeType,
-            }
-          },
-          {
-            text: '첫 번째 이미지는 인물을, 두 번째 이미지는 의류를 포함하고 있습니다. 첫 번째 이미지의 인물이 두 번째 이미지의 의류를 입고 있는 새롭고 사실적인 이미지를 생성해 주세요. 원본 사진의 인물 포즈, 체형, 배경을 유지해 주세요. 의류가 인물에게 자연스럽고 사실적으로 맞도록 해주세요.',
-          },
-        ],
+        parts: parts,
       },
       config: {
         responseModalities: [Modality.IMAGE],
@@ -44,7 +67,7 @@ export async function performVirtualTryOn(
     if (firstPart && firstPart.inlineData) {
       return firstPart.inlineData.data;
     } else {
-      throw new Error("API 응답에서 이미지 데이터를 찾을 수 없습니다.");
+      throw new Error("API 응답에서 이미지 데이터를 찾을 수 없습니다. 다른 이미지를 사용해보세요.");
     }
   } catch (error) {
     console.error("Gemini API 호출 오류:", error);
